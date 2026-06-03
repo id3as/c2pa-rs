@@ -308,6 +308,10 @@ pub(crate) fn test_signer(alg: SigningAlg) -> Box<dyn RawSigner> {
             include_bytes!("../../../tests/fixtures/crypto/raw_signature/ps512.pub").as_slice(),
             include_bytes!("../../../tests/fixtures/crypto/raw_signature/ps512.priv").as_slice(),
         ),
+
+        SigningAlg::MlDsa44 | SigningAlg::MlDsa65 | SigningAlg::MlDsa87 => {
+            todo!("FIPS204 WIP");
+        }
     };
 
     signer_from_cert_chain_and_private_key(cert_chain, private_key, alg, None).unwrap()

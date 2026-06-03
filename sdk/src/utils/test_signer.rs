@@ -105,6 +105,19 @@ pub(crate) fn cert_chain_and_private_key_for_alg(
             include_bytes!("../../tests/fixtures/certs/ed25519.pub"),
             include_bytes!("../../tests/fixtures/certs/ed25519.pem"),
         ),
+
+        SigningAlg::MlDsa44 => (
+            include_bytes!("../../tests/fixtures/certs/mldsa44.pub"),
+            include_bytes!("../../tests/fixtures/certs/mldsa44.pem"),
+        ),
+        SigningAlg::MlDsa65 => (
+            include_bytes!("../../tests/fixtures/certs/mldsa65.pub"),
+            include_bytes!("../../tests/fixtures/certs/mldsa65.pem"),
+        ),
+        SigningAlg::MlDsa87 => (
+            include_bytes!("../../tests/fixtures/certs/mldsa87.pub"),
+            include_bytes!("../../tests/fixtures/certs/mldsa87.pem"),
+        ),
     }
 }
 

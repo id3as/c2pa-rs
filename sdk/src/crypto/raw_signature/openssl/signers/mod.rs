@@ -60,5 +60,9 @@ pub(crate) fn signer_from_cert_chain_and_private_key(
                 time_stamp_service_url,
             )?,
         )),
+
+        SigningAlg::MlDsa44 | SigningAlg::MlDsa65 | SigningAlg::MlDsa87 => Err(
+            RawSignerError::InternalError(format!("unsupported signing algorithm {alg}")),
+        ),
     }
 }

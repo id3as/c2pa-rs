@@ -49,6 +49,15 @@ pub enum SigningAlg {
 
     /// Edwards-Curve DSA (Ed25519 instance only)
     Ed25519,
+
+    /// ML-DSA-44 (FIPS204)
+    MlDsa44,
+
+    /// ML-DSA-65 (FIPS204)
+    MlDsa65,
+
+    /// ML-DSA-87 (FIPS204)
+    MlDsa87,
 }
 
 impl FromStr for SigningAlg {
@@ -63,6 +72,9 @@ impl FromStr for SigningAlg {
             "ps384" => Ok(Self::Ps384),
             "ps512" => Ok(Self::Ps512),
             "ed25519" => Ok(Self::Ed25519),
+            "mldsa44" => Ok(Self::MlDsa44),
+            "mldsa65" => Ok(Self::MlDsa65),
+            "mldsa87" => Ok(Self::MlDsa87),
             _ => Err(UnknownAlgorithmError(alg.to_owned())),
         }
     }
@@ -81,6 +93,9 @@ impl fmt::Display for SigningAlg {
                 Self::Ps384 => "ps384",
                 Self::Ps512 => "ps512",
                 Self::Ed25519 => "ed25519",
+                Self::MlDsa44 => "mldsa44",
+                Self::MlDsa65 => "mldsa65",
+                Self::MlDsa87 => "mldsa87",
             }
         )
     }

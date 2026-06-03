@@ -19,6 +19,7 @@ use crate::crypto::raw_signature::{RawSigner, RawSignerError, SigningAlg};
 mod ecdsa_signer;
 mod ed25519_signer;
 mod rsa_signer;
+mod fips204_signer;
 
 /// Return a built-in [`RawSigner`] instance using the provided signing
 /// certificate and private key.
@@ -54,6 +55,15 @@ pub(crate) fn signer_from_cert_chain_and_private_key(
 
         SigningAlg::Es256 | SigningAlg::Es384 | SigningAlg::Es512 => Ok(Box::new(
             ecdsa_signer::EcdsaSigner::from_cert_chain_and_private_key(
+                cert_chain,
+                private_key,
+                alg,
+                time_stamp_service_url,
+            )?,
+        )),
+
+        SigningAlg::MlDsa44 | SigningAlg:: MlDsa65 | SigningAlg::MlDsa87 => Ok(Box::new(
+            fips204_signer::Fips204Signer::from_cert_chain_and_private_key(
                 cert_chain,
                 private_key,
                 alg,
@@ -489,4 +499,90 @@ mod async_signer_tests {
         let validator = validator_for_signing_alg(SigningAlg::Ps512).unwrap();
         validator.validate(&signature, data, pub_key).unwrap();
     }
+
+    #[c2pa_test_async]
+    async fn mldsa44() {
+        let cert_chain =
+            include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/mldsa44.pub");
+        let private_key =
+            include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/mldsa44.priv");
+
+        let signer = async_signer_from_cert_chain_and_private_key(
+            cert_chain,
+            private_key,
+            SigningAlg::MlDsa44,
+            None,
+        )
+        .unwrap();
+
+        let data = b"some sample content to sign";
+        let signature = signer.sign(data.to_vec()).await.unwrap();
+
+        println!("signature len = {}", signature.len());
+        assert!(signature.len() <= signer.reserve_size());
+
+        // let pub_key =
+        //     include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/ps512.pub_key");
+
+        // let validator = validator_for_signing_alg(SigningAlg::Ps512).unwrap();
+        // validator.validate(&signature, data, pub_key).unwrap();
+    }
+
+    #[c2pa_test_async]
+    async fn mldsa65() {
+        let cert_chain =
+            include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/mldsa65.pub");
+        let private_key =
+            include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/mldsa65.priv");
+
+        let signer = async_signer_from_cert_chain_and_private_key(
+            cert_chain,
+            private_key,
+            SigningAlg::MlDsa65,
+            None,
+        )
+        .unwrap();
+
+        let data = b"some sample content to sign";
+        let signature = signer.sign(data.to_vec()).await.unwrap();
+
+        println!("signature len = {}", signature.len());
+        assert!(signature.len() <= signer.reserve_size());
+
+        // let pub_key =
+        //     include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/ps512.pub_key");
+
+        // let validator = validator_for_signing_alg(SigningAlg::Ps512).unwrap();
+        // validator.validate(&signature, data, pub_key).unwrap();
+    }
+
+
+    #[c2pa_test_async]
+    async fn mldsa87() {
+        let cert_chain =
+            include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/mldsa87.pub");
+        let private_key =
+            include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/mldsa87.priv");
+
+        let signer = async_signer_from_cert_chain_and_private_key(
+            cert_chain,
+            private_key,
+            SigningAlg::MlDsa87,
+            None,
+        )
+        .unwrap();
+
+        let data = b"some sample content to sign";
+        let signature = signer.sign(data.to_vec()).await.unwrap();
+
+        println!("signature len = {}", signature.len());
+        assert!(signature.len() <= signer.reserve_size());
+
+        // let pub_key =
+        //     include_bytes!("../../../../../tests/fixtures/crypto/raw_signature/ps512.pub_key");
+
+        // let validator = validator_for_signing_alg(SigningAlg::Ps512).unwrap();
+        // validator.validate(&signature, data, pub_key).unwrap();
+    }
+
 }
