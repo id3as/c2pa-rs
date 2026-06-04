@@ -153,7 +153,8 @@ pub fn check_certificate_profile(
     }
 
     let cert_alg = &signcert.signature_algorithm.algorithm;
-
+    // TODO debug
+    eprintln!("New certificate_profile code here");
     // Certificate must be signed with one of the following algorithms.
     if !(*cert_alg == SHA256_WITH_RSAENCRYPTION_OID
         || *cert_alg == SHA384_WITH_RSAENCRYPTION_OID
@@ -162,11 +163,15 @@ pub fn check_certificate_profile(
         || *cert_alg == ECDSA_WITH_SHA384_OID
         || *cert_alg == ECDSA_WITH_SHA512_OID
         || *cert_alg == RSASSA_PSS_OID
-        || *cert_alg == ED25519_OID)
+        || *cert_alg == ED25519_OID
+        || *cert_alg == ML_DSA_44_OID
+        || *cert_alg == ML_DSA_65_OID
+        || *cert_alg == ML_DSA_87_OID
+    )
     {
         log_item!(
             "",
-            "certificate algorithm not supported",
+            format!("certificate algorithm {} not supported", cert_alg),
             "check_certificate_profile"
         )
         .validation_status(SIGNING_CREDENTIAL_INVALID)
@@ -555,6 +560,9 @@ const SHA512_OID: Oid<'static> = oid!(2.16.840 .1 .101 .3 .4 .2 .3);
 const SECP521R1_OID: Oid<'static> = oid!(1.3.132 .0 .35);
 const SECP384R1_OID: Oid<'static> = oid!(1.3.132 .0 .34);
 const PRIME256V1_OID: Oid<'static> = oid!(1.2.840 .10045 .3 .1 .7);
+const ML_DSA_44_OID: Oid<'static> = oid!(2.16.840 .1 .101 .3 .4 .3 .17);
+const ML_DSA_65_OID: Oid<'static> = oid!(2.16.840 .1 .101 .3 .4 .3 .18);
+const ML_DSA_87_OID: Oid<'static> = oid!(2.16.840 .1 .101 .3 .4 .3 .19);
 
 #[cfg(test)]
 mod tests {
