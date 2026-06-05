@@ -34,6 +34,9 @@ pub(crate) use rsa_legacy_validator::RsaLegacyValidator;
 mod rsa_validator;
 pub(crate) use rsa_validator::RsaValidator;
 
+mod fips204_validator;
+pub(crate) use fips204_validator::Fips204Validator;
+
 struct AsyncRawSignatureValidatorAdapter {
     validator: Box<dyn RawSignatureValidator>,
 }
@@ -86,6 +89,10 @@ pub fn validator_for_signing_alg(alg: SigningAlg) -> Option<Box<dyn RawSignature
         SigningAlg::Es256 => Some(Box::new(EcdsaValidator::Es256)),
         SigningAlg::Es384 => Some(Box::new(EcdsaValidator::Es384)),
         SigningAlg::Es512 => Some(Box::new(EcdsaValidator::Es512)),
+        SigningAlg::MlDsa44 => Some(Box::new(Fips204Validator::MlDsa44)),
+        SigningAlg::MlDsa65 => Some(Box::new(Fips204Validator::MlDsa65)),
+        SigningAlg::MlDsa87 => Some(Box::new(Fips204Validator::MlDsa87)),
+
         _ => None,
     }
 }

@@ -65,9 +65,11 @@ pub fn signing_alg_from_sign1(sign1: &coset::CoseSign1) -> Result<SigningAlg, Co
     let Some(ref alg) = sign1.protected.header.alg else {
         return Err(CoseError::UnsupportedSigningAlgorithm);
     };
-
     match alg {
         RegisteredLabelWithPrivate::PrivateUse(a) => match a {
+            -50 => Ok(SigningAlg::MlDsa87),
+            -49 => Ok(SigningAlg::MlDsa65),
+            -48 => Ok(SigningAlg::MlDsa44),
             -39 => Ok(SigningAlg::Ps512),
             -38 => Ok(SigningAlg::Ps384),
             -37 => Ok(SigningAlg::Ps256),
@@ -75,10 +77,14 @@ pub fn signing_alg_from_sign1(sign1: &coset::CoseSign1) -> Result<SigningAlg, Co
             -35 => Ok(SigningAlg::Es384),
             -7 => Ok(SigningAlg::Es256),
             -8 => Ok(SigningAlg::Ed25519),
+
             _ => Err(CoseError::UnsupportedSigningAlgorithm),
         },
 
         RegisteredLabelWithPrivate::Assigned(a) => match a {
+            Algorithm::ML_DSA_87 => Ok(SigningAlg::MlDsa87),
+            Algorithm::ML_DSA_65 => Ok(SigningAlg::MlDsa65),
+            Algorithm::ML_DSA_44 => Ok(SigningAlg::MlDsa44),
             Algorithm::PS512 => Ok(SigningAlg::Ps512),
             Algorithm::PS384 => Ok(SigningAlg::Ps384),
             Algorithm::PS256 => Ok(SigningAlg::Ps256),
