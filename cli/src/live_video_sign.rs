@@ -17,7 +17,7 @@ use std::{
 };
 
 use anyhow::{bail, Context, Result};
-use c2pa::{format_from_path, live_video::{Ed25519SessionKey, LiveVideoSigner, LiveVideoVsiSigner}, Signer};
+use c2pa::{format_from_path, live_video::{Ed25519SessionKey, LiveVideoSigner, LiveVideoVsiSigner, VsiSigningKey}, Signer};
 
 /// Signs a sequence of media segments using the per-segment C2PA Manifest Box method (§19.3).
 ///
@@ -180,7 +180,7 @@ pub fn sign_live_video_vsi(
     let mut vsi_signer = LiveVideoVsiSigner::from_signing_key(
         manifest_json,
         signer,
-        session_key,
+        VsiSigningKey::Ed25519(session_key),
         b"session-key-1".to_vec(),
         1,
         3600,

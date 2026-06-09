@@ -22,8 +22,12 @@
 
 use std::collections::BTreeMap;
 
-use coset::{iana, CoseSign1Builder, HeaderBuilder, TaggedCborSerializable};
-use ed25519_dalek::{Signer as Ed25519Signer, SigningKey, VerifyingKey};
+use coset::{
+    iana::{self, Algorithm, EnumI64},
+    CoseSign1Builder, HeaderBuilder, TaggedCborSerializable,
+};
+use ed25519_dalek::{Signer as Ed25519Signer, SigningKey};
+use fips204::{ml_dsa_44, traits::SerDes};
 
 use crate::{
     assertions::{BmffHash, DataMap, ExclusionsMap, SessionKey, SessionKeys},
@@ -50,7 +54,7 @@ const VSI_VALUE_FSEG: &str = "fseg";
 ///
 /// [`from_signing_key`]: LiveVideoVsiSigner::from_signing_key
 pub struct LiveVideoVsiSigner {
-    session_signing_key: SigningKey,
+    session_signing_key: VsiSigningKey,
     session_cose_key: c2pa_cbor::Value,
     kid: Vec<u8>,
     signer_binding: c2pa_cbor::Value,
@@ -63,6 +67,29 @@ pub struct LiveVideoVsiSigner {
     /// Populated by `sign_init_segment` and embedded in every media segment's
     /// `segment-info-map` as `manifestId` per §19.4.
     active_manifest_id: Option<String>,
+}
+
+
+#[derive(Clone)]
+pub enum VsiSigningKey {
+    Ed25519(SigningKey),
+    MlDsa44(ml_dsa_44::PrivateKey),
+}
+
+impl VsiSigningKey {
+    fn sign(&self, payload: &[u8]) -> Vec<u8> {
+        match self {
+            VsiSigningKey::Ed25519(signing_key) => {
+                let signature: ed25519_dalek::Signature = signing_key.sign(&payload);
+                signature.to_bytes().to_vec()
+            }
+            VsiSigningKey::MlDsa44(private_key) => {
+                use fips204::traits::Signer;
+                let res = private_key.try_sign(&payload, &[]).expect("signature failed");
+                res.to_vec()
+            }
+        }
+    }
 }
 
 impl LiveVideoVsiSigner {
@@ -84,7 +111,7 @@ impl LiveVideoVsiSigner {
     pub fn from_signing_key(
         manifest_json: impl Into<String>,
         manifest_signer: &dyn Signer,
-        signing_key: SigningKey,
+        signing_key: VsiSigningKey,
         kid: impl Into<Vec<u8>>,
         min_sequence_number: u64,
         validity_period_secs: u64,
@@ -92,7 +119,7 @@ impl LiveVideoVsiSigner {
         let base_manifest_json = manifest_json.into();
         let kid = kid.into();
 
-        let session_cose_key = build_ed25519_cose_key(&signing_key.verifying_key(), &kid);
+        let session_cose_key = build_cose_key(&signing_key, &kid);
 
         let ee_cert_der = manifest_signer
             .certs()
@@ -178,7 +205,8 @@ impl LiveVideoVsiSigner {
             manifest_uri: None,
         };
 
-        let cose_sign1_bytes = build_vsi_cose_sign1(&segment_info_map, &self.session_signing_key, &self.kid)?;
+        let cose_sign1_bytes =
+            build_vsi_cose_sign1(&segment_info_map, &self.session_signing_key, &self.kid)?;
         let emsg_box = build_emsg_box(&cose_sign1_bytes);
 
         let mut signed_segment = emsg_box;
@@ -283,20 +311,56 @@ fn build_segment_bmff_hash(segment_data: &[u8]) -> Result<c2pa_cbor::Value> {
 
 // ── Ed25519 helpers ──────────────────────────────────────────────────────────
 
-pub(super) fn build_ed25519_cose_key(verifying_key: &VerifyingKey, kid: &[u8]) -> c2pa_cbor::Value {
-    // OKP COSE_Key for Ed25519 (RFC 9052):
-    //   1 (kty)  → 1 (OKP)
-    //   2 (kid)  → bytes
-    //   3 (alg)  → -8 (EdDSA)
-    //  -1 (crv)  → 6 (Ed25519)
-    //  -2 (x)   → public key bytes (32 bytes)
-    let mut map = BTreeMap::new();
-    map.insert(c2pa_cbor::Value::Integer(1), c2pa_cbor::Value::Integer(1));   // kty: OKP
-    map.insert(c2pa_cbor::Value::Integer(2), c2pa_cbor::Value::Bytes(kid.to_vec()));   // kid
-    map.insert(c2pa_cbor::Value::Integer(3), c2pa_cbor::Value::Integer(-8));  // alg: EdDSA
-    map.insert(c2pa_cbor::Value::Integer(-1), c2pa_cbor::Value::Integer(6));  // crv: Ed25519
-    map.insert(c2pa_cbor::Value::Integer(-2), c2pa_cbor::Value::Bytes(verifying_key.as_bytes().to_vec())); // x
-    c2pa_cbor::Value::Map(map)
+pub(super) fn build_cose_key(signing_key: &VsiSigningKey, kid: &[u8]) -> c2pa_cbor::Value {
+    match signing_key {
+        VsiSigningKey::Ed25519(signing_key) => {
+            // OKP COSE_Key for Ed25519 (RFC 9052):
+            //   1 (kty)  → 1 (OKP)
+            //   2 (kid)  → bytes
+            //   3 (alg)  → -8 (EdDSA)
+            //  -1 (crv)  → 6 (Ed25519)
+            //  -2 (x)   → public key bytes (32 bytes)
+            let mut map = BTreeMap::new();
+            map.insert(c2pa_cbor::Value::Integer(1), c2pa_cbor::Value::Integer(1)); // kty: OKP
+            map.insert(
+                c2pa_cbor::Value::Integer(2),
+                c2pa_cbor::Value::Bytes(kid.to_vec()),
+            ); // kid
+            map.insert(c2pa_cbor::Value::Integer(3), c2pa_cbor::Value::Integer(-8)); // alg: EdDSA
+            map.insert(c2pa_cbor::Value::Integer(-1), c2pa_cbor::Value::Integer(6)); // crv: Ed25519
+            map.insert(
+                c2pa_cbor::Value::Integer(-2),
+                c2pa_cbor::Value::Bytes(signing_key.verifying_key().as_bytes().to_vec()),
+            ); // x
+            c2pa_cbor::Value::Map(map)
+        }
+        VsiSigningKey::MlDsa44(sk) => {
+            // AKP COSE_Key for ML-DSA-44 (IETF draft "ML-DSA for JOSE and COSE" - https://github.com/cose-wg/draft-ietf-cose-dilithium/blob/main/draft-ietf-cose-dilithium.md):
+            //   1 (kty)  → 1 (AKP)
+            //   2 (kid)  → bytes
+            //   3 (alg)  → -8 (ML-DSA-44)
+            //  -1 (pub)  → public key bytes
+            use fips204::traits::Signer;
+
+            let mut map = BTreeMap::new();
+            map.insert(c2pa_cbor::Value::Integer(1), c2pa_cbor::Value::Integer(7)); // kty: AKP
+            map.insert(
+                c2pa_cbor::Value::Integer(2),
+                c2pa_cbor::Value::Bytes(kid.to_vec()),
+            ); // kid
+            map.insert(
+                c2pa_cbor::Value::Integer(3),
+                c2pa_cbor::Value::Integer(Algorithm::ML_DSA_44.to_i64()),
+            ); // alg: ML-DSA-44
+            let pk = sk.get_public_key();
+            map.insert(
+                c2pa_cbor::Value::Integer(-1),
+                c2pa_cbor::Value::Bytes(pk.into_bytes().to_vec()),
+            ); // pub
+               // no priv
+            c2pa_cbor::Value::Map(map)
+        }
+    }
 }
 
 // ── Signer binding (§18.25.2) ────────────────────────────────────────────────
@@ -308,24 +372,23 @@ pub(super) fn build_ed25519_cose_key(verifying_key: &VerifyingKey, kid: &[u8]) -
 
 fn build_signer_binding(
     ee_cert_der: &[u8],
-    session_signing_key: &SigningKey,
+    session_signing_key: &VsiSigningKey,
 ) -> Result<c2pa_cbor::Value> {
     let external_payload = c2pa_cbor::to_vec(&c2pa_cbor::Value::Bytes(ee_cert_der.to_vec()))
         .map_err(|e| Error::BadParam(format!("failed to CBOR-encode EE certificate: {e}")))?;
 
-    let protected = HeaderBuilder::new()
-        .algorithm(iana::Algorithm::EdDSA)
-        .build();
+    let alg = match session_signing_key {
+        VsiSigningKey::Ed25519(_) => iana::Algorithm::EdDSA,
+        VsiSigningKey::MlDsa44(_) => iana::Algorithm::ML_DSA_44,
+    };
+    let protected = HeaderBuilder::new().algorithm(alg).build();
 
-    let mut sign1 = CoseSign1Builder::new()
-        .protected(protected)
-        .build();
+    let mut sign1 = CoseSign1Builder::new().protected(protected).build();
 
     // signerBinding is a detached-payload COSE_Sign1: the cert bytes are the
     // external payload, not AAD. Use tbs_detached_data per RFC 9052 §4.4.
     let tbs = sign1.tbs_detached_data(&external_payload, b"");
-    let signature: ed25519_dalek::Signature = Ed25519Signer::sign(session_signing_key, &tbs);
-    sign1.signature = signature.to_bytes().to_vec();
+    sign1.signature = session_signing_key.sign(&tbs);
 
     let binding_bytes = sign1
         .to_tagged_vec()
@@ -333,15 +396,18 @@ fn build_signer_binding(
 
     // Deserialize back to a Value so the COSE_Sign1 is embedded as a tagged
     // CBOR structure (tag 18) rather than an opaque bstr.
-    c2pa_cbor::from_slice(&binding_bytes)
-        .map_err(|e| Error::BadParam(format!("failed to decode signer binding as CBOR Value: {e}")))
+    c2pa_cbor::from_slice(&binding_bytes).map_err(|e| {
+        Error::BadParam(format!(
+            "failed to decode signer binding as CBOR Value: {e}"
+        ))
+    })
 }
 
 // ── VSI COSE_Sign1 construction ──────────────────────────────────────────────
 
 fn build_vsi_cose_sign1(
     segment_info_map: &SegmentInfoMap,
-    signing_key: &SigningKey,
+    signing_key: &VsiSigningKey,
     kid: &[u8],
 ) -> Result<Vec<u8>> {
     let payload = c2pa_cbor::to_vec(segment_info_map)
@@ -359,8 +425,7 @@ fn build_vsi_cose_sign1(
         .build();
 
     let tbs = sign1.tbs_data(b"");
-    let signature: ed25519_dalek::Signature = signing_key.sign(&tbs);
-    sign1.signature = signature.to_bytes().to_vec();
+    sign1.signature = signing_key.sign(&tbs);
 
     sign1
         .to_tagged_vec()
@@ -414,10 +479,10 @@ mod tests {
         EphemeralSigner::new("test-vsi.local").unwrap()
     }
 
-    fn make_test_signing_key() -> SigningKey {
+    fn make_test_signing_key() -> VsiSigningKey {
         let mut seed = [0u8; 32];
         getrandom::fill(&mut seed).unwrap();
-        SigningKey::from_bytes(&seed)
+        VsiSigningKey::Ed25519(SigningKey::from_bytes(&seed))
     }
 
     fn make_vsi_signer(
@@ -447,7 +512,10 @@ mod tests {
         assert!(signed.len() > segment.len());
 
         let vsi_payload = extract_vsi_payload_from_segment(&signed);
-        assert!(vsi_payload.is_some(), "VSI emsg payload not found in signed segment");
+        assert!(
+            vsi_payload.is_some(),
+            "VSI emsg payload not found in signed segment"
+        );
     }
 
     #[test]

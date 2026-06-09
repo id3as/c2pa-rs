@@ -20,7 +20,9 @@
 
 use std::collections::BTreeMap;
 
+use asn1_rs::oid;
 use c2pa_cbor::Value as CborValue;
+use coset::iana::{Algorithm::self, EnumI64};
 
 use crate::crypto::raw_signature::SigningAlg;
 
@@ -31,6 +33,7 @@ const KID: i128 = 2;
 // COSE_Key type values.
 const KTY_EC2: i128 = 2;
 const KTY_OKP: i128 = 1;
+const KTY_AKP: i128 = 7;
 
 // EC2 key parameters (RFC 9052 §13.1.1).
 const EC2_CRV: i128 = -1;
@@ -47,6 +50,10 @@ const OKP_CRV: i128 = -1;
 const OKP_X: i128 = -2;
 const CRV_ED25519: i128 = 6;
 
+const AKP_ALG: i128 = 3;
+const AKP_PUB: i128 = -1;
+const _AKP_PRIV: i128 = -2;
+
 // DER-encoded OID constants for SubjectPublicKeyInfo construction.
 // ecPublicKey: 1.2.840.10045.2.1
 const EC_PUBLIC_KEY_OID: &[u8] = &[0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
@@ -62,6 +69,11 @@ const P521_OID: &[u8] = &[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x23];
 
 // Ed25519: 1.3.101.112
 const ED25519_OID: &[u8] = &[0x06, 0x03, 0x2b, 0x65, 0x70];
+
+// without tag/len
+const ML_DSA_44_OID: [u8; 9] = oid!(raw 2.16.840 .1 .101 .3 .4 .3 .17);
+const ML_DSA_65_OID: [u8; 9] = oid!(raw 2.16.840 .1 .101 .3 .4 .3 .18);
+const ML_DSA_87_OID: [u8; 9] = oid!(raw 2.16.840 .1 .101 .3 .4 .3 .19);
 
 /// Extracts the `kid` (key identifier) from a COSE_Key stored as a CBOR Value map.
 pub(crate) fn kid_from_cose_key(cose_key: &CborValue) -> Option<Vec<u8>> {
@@ -95,6 +107,15 @@ pub(crate) fn signing_alg_from_cose_key(cose_key: &CborValue) -> Option<SigningA
                 _ => None,
             }
         }
+        KTY_AKP => {
+            let alg = cbor_to_i128(map.get(&AKP_ALG)?)?;
+            match alg {
+                dsa44 if dsa44 == Algorithm::ML_DSA_44.to_i64().into() => Some(SigningAlg::MlDsa44),
+                dsa65 if dsa65 == Algorithm::ML_DSA_65.to_i64().into() => Some(SigningAlg::MlDsa65),
+                dsa87 if dsa87 == Algorithm::ML_DSA_87.to_i64().into() => Some(SigningAlg::MlDsa87),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -109,6 +130,7 @@ pub(crate) fn cose_key_to_der(cose_key: &CborValue) -> Option<Vec<u8>> {
     match kty {
         KTY_EC2 => ec2_to_der(&map),
         KTY_OKP => okp_to_der(&map),
+        KTY_AKP => akp_to_der(&map),
         _ => None,
     }
 }
@@ -159,6 +181,37 @@ fn okp_to_der(map: &BTreeMap<i128, &CborValue>) -> Option<Vec<u8>> {
     //   }
     let algorithm_seq = der_sequence(&[ED25519_OID]);
     let bit_string = der_bit_string(&x);
+    let spki = der_sequence(&[&algorithm_seq, &bit_string]);
+
+    Some(spki)
+}
+
+fn akp_to_der(map: &BTreeMap<i128, &CborValue>) -> Option<Vec<u8>> {
+    let alg = cbor_to_i128(map.get(&AKP_ALG)?)?;
+
+    let oid: Option<[u8; 9]> = match alg {
+        dsa44 if dsa44 == Algorithm::ML_DSA_44.to_i64().into() => Some(ML_DSA_44_OID),
+        dsa65 if dsa65 == Algorithm::ML_DSA_65.to_i64().into() => Some(ML_DSA_65_OID),
+        dsa87 if dsa87 == Algorithm::ML_DSA_87.to_i64().into() => Some(ML_DSA_87_OID),
+        _ => None,
+    };
+    let oid: Vec<u8> = if let Some(oid) = oid {
+        let mut oid = oid.to_vec();
+        oid.splice(..0, [0x06, oid.len() as u8]);
+        oid
+    } else {
+        return None;
+    };
+    let r#pub = cbor_as_bytes(map.get(&AKP_PUB)?)?;
+
+    // Build DER SubjectPublicKeyInfo:
+    //   SEQUENCE {
+    //     SEQUENCE { OID ml-dsa-44 }
+    //     BIT STRING { public key bytes }
+    //   }
+
+    let algorithm_seq = der_sequence(&[&oid]);
+    let bit_string = der_bit_string(&r#pub);
     let spki = der_sequence(&[&algorithm_seq, &bit_string]);
 
     Some(spki)
@@ -249,7 +302,7 @@ fn cbor_as_bytes(value: &CborValue) -> Option<Vec<u8>> {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::*;
+use super::*;
 
     fn cbor_int(val: i64) -> CborValue {
         CborValue::Integer(val)
