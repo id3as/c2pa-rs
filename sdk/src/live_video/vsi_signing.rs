@@ -59,7 +59,7 @@ pub struct LiveVideoVsiSigner {
     validity_period: u64,
     next_sequence_number: u64,
     base_manifest_json: String,
-    /// Instance ID of the active manifest from the signed init segment.
+    /// Identifier (`urn:c2pa:` label) of the active manifest from the signed init segment.
     /// Populated by `sign_init_segment` and embedded in every media segment's
     /// `segment-info-map` as `manifestId` per §19.4.
     active_manifest_id: Option<String>,
@@ -124,7 +124,7 @@ impl LiveVideoVsiSigner {
 
     /// Signs an init segment, embedding a `c2pa.session-keys` assertion.
     ///
-    /// Captures the manifest instance ID from the signed output so that
+    /// Captures the manifest identifier from the signed output so that
     /// subsequent calls to [`sign_media_segment`] can embed it as `manifestId`
     /// per §19.4.
     ///
@@ -146,17 +146,11 @@ impl LiveVideoVsiSigner {
         builder.sign(manifest_signer, format, &mut source, &mut dest)?;
         let signed_bytes = dest.into_inner();
 
-        // Capture the manifest ID so media segments can reference it as `manifestId`.
-        // c2pa-rs stores instance IDs as "xmp:iid:{uuid}"; convert to the canonical
-        // "urn:uuid:{uuid}" form required by the C2PA VSI spec §19.4.
+        // Capture the manifest identifier so media segments can reference it as `manifestId`:
+        // the manifest's `urn:c2pa:` label (§8.1), not its claim's instanceID.
         let reader = Reader::from_stream(format, std::io::Cursor::new(&signed_bytes))?;
-        if let Some(manifest) = reader.active_manifest() {
-            let raw_id = manifest.instance_id();
-            let canonical_id = raw_id
-                .strip_prefix("xmp:iid:")
-                .map(|uuid| format!("urn:uuid:{uuid}"))
-                .unwrap_or_else(|| raw_id.to_string());
-            self.active_manifest_id = Some(canonical_id);
+        if let Some(label) = reader.active_label() {
+            self.active_manifest_id = Some(label.to_string());
         }
 
         Ok(signed_bytes)
@@ -205,13 +199,8 @@ impl LiveVideoVsiSigner {
         format: &str,
     ) -> Result<()> {
         let reader = Reader::from_stream(format, std::io::Cursor::new(signed_init_data))?;
-        if let Some(manifest) = reader.active_manifest() {
-            let raw_id = manifest.instance_id();
-            let canonical_id = raw_id
-                .strip_prefix("xmp:iid:")
-                .map(|uuid| format!("urn:uuid:{uuid}"))
-                .unwrap_or_else(|| raw_id.to_string());
-            self.active_manifest_id = Some(canonical_id);
+        if let Some(label) = reader.active_label() {
+            self.active_manifest_id = Some(label.to_string());
         }
         Ok(())
     }
@@ -741,8 +730,8 @@ mod tests {
             "manifestId must be identical across per-segment invocations (§19.4)"
         );
         assert!(
-            map2.manifest_id.starts_with("urn:uuid:"),
-            "manifestId must use urn:uuid: prefix, got: {}",
+            map2.manifest_id.starts_with("urn:c2pa:"),
+            "manifestId must use urn:c2pa: prefix, got: {}",
             map2.manifest_id
         );
         assert_eq!(map1.sequence_number, 1);

@@ -107,7 +107,7 @@ impl LiveVideoSigner {
                 ))
             })?;
 
-        self.previous_manifest_id = Some(manifest.instance_id().to_string());
+        self.previous_manifest_id = reader.active_label().map(str::to_owned);
         self.next_sequence_number = assertion.sequence_number + 1;
         Ok(())
     }
@@ -175,10 +175,12 @@ impl LiveVideoSigner {
 }
 
 fn extract_signed_manifest_id(signed_segment: &[u8], format: &str) -> Result<String> {
+    // The manifest identifier is the manifest's `urn:c2pa:` label (§8.1), not its claim's
+    // instanceID.
     let reader = Reader::from_stream(format, &mut Cursor::new(signed_segment))?;
     reader
-        .active_manifest()
-        .map(|m| m.instance_id().to_string())
+        .active_label()
+        .map(str::to_owned)
         .ok_or(Error::NotFound)
 }
 
